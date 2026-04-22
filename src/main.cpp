@@ -114,7 +114,7 @@ int main(){
                     if (x==0) cout << ' ' << '+';
                     else cout << ' ' << '+' << x;
                 } else {
-                    int x = pr.wrong_pre_freeze;
+                    int x = pr.wrong_total;
                     if (x==0) cout << ' ' << '.';
                     else cout << ' ' << '-' << x;
                 }
