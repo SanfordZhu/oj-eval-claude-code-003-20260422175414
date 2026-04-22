@@ -7,11 +7,11 @@ struct Team {
     string name;
     // per-problem tracking pre-freeze and during-freeze
     struct Prob {
-        int wrong_before=0; // wrong attempts before accept or before freeze
+        int wrong_total=0; // wrong attempts before first accept overall
+        int wrong_pre_freeze=0; // wrong attempts before freeze (for display x in -x/y)
         bool solved=false;
         int solve_time=0;
-        int first_accept_time=0; // same as solve_time when solved
-        int frozen_wrong=0; // wrong before freeze when problem enters frozen
+        int frozen_wrong=0; // equals wrong_pre_freeze at time of entering frozen
         int frozen_after=0; // submissions after freeze
         bool was_frozen=false; // problem entered frozen state
         // full submission history for queries
@@ -71,9 +71,9 @@ int main(){
                     // include if not frozen; spec: factors do not include frozen problems
                     if (!pr.was_frozen){
                         t.solved++;
-                        int wrong_before = pr.wrong_before; // wrong before first accept
+                        int wrong = pr.wrong_total; // wrong before first accept overall
                         int T = pr.solve_time;
-                        t.penalty += 20*wrong_before + T;
+                        t.penalty += 20*wrong + T;
                         t.solve_times.push_back(T);
                     }
                 }
@@ -110,11 +110,11 @@ int main(){
                     if (x==0) cout << ' ' << "0/" << y;
                     else cout << ' ' << '-' << x << '/' << y;
                 } else if (pr.solved){
-                    int x = pr.wrong_before;
+                    int x = pr.wrong_total;
                     if (x==0) cout << ' ' << '+';
                     else cout << ' ' << '+' << x;
                 } else {
-                    int x = pr.wrong_before;
+                    int x = pr.wrong_pre_freeze;
                     if (x==0) cout << ' ' << '.';
                     else cout << ' ' << '-' << x;
                 }
@@ -190,9 +190,10 @@ int main(){
             if (!frozen){
                 if (!pr.solved){
                     if (status==0){
-                        pr.solved=true; pr.solve_time=time; pr.first_accept_time=time;
+                        pr.solved=true; pr.solve_time=time;
                     } else {
-                        pr.wrong_before++;
+                        pr.wrong_total++;
+                        pr.wrong_pre_freeze++;
                     }
                 }
             } else {
@@ -201,9 +202,9 @@ int main(){
                     pr.frozen_after++;
                     if (!pr.solved){
                         if (status==0){
-                            pr.solved=true; pr.solve_time=time; pr.first_accept_time=time;
+                            pr.solved=true; pr.solve_time=time;
                         } else {
-                            // incorrect submissions during freeze do not change frozen_wrong
+                            pr.wrong_total++;
                         }
                     }
                 } else {
@@ -211,11 +212,11 @@ int main(){
                     if (!pr.solved){
                         // first submission on a not yet frozen problem during freeze makes it frozen
                         pr.was_frozen=true;
-                        pr.frozen_wrong = pr.wrong_before; // number before freeze
+                        pr.frozen_wrong = pr.wrong_pre_freeze; // number before freeze
                         // count this submission into after
                         pr.frozen_after++;
                         if (status==0){
-                            pr.solved=true; pr.solve_time=time; pr.first_accept_time=time;
+                            pr.solved=true; pr.solve_time=time;
                         }
                     } else {
                         // solved before freeze -> no frozen state
@@ -268,9 +269,8 @@ int main(){
                     int before_penalty = teams[chosen].penalty;
                     vector<int> before_times = teams[chosen].solve_times;
                     if (pr.solved){
-                        // add this problem to ranking counts
                         teams[chosen].solved++;
-                        teams[chosen].penalty += 20*pr.wrong_before + pr.solve_time;
+                        teams[chosen].penalty += 20*pr.wrong_total + pr.solve_time;
                         teams[chosen].solve_times.push_back(pr.solve_time);
                         sort(teams[chosen].solve_times.begin(), teams[chosen].solve_times.end());
                     }
