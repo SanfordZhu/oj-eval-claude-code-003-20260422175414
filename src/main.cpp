@@ -21,11 +21,11 @@ struct Team {
         vector<Submission> history;
     };
     vector<Prob> probs;
-    // ranking metrics based on last flush and excluding frozen problems
     int solved=0;
     int penalty=0;
-    vector<int> solve_times; // for tie-break: sorted descending (we'll keep ascending and compare reversed)
-    int ranking=0; // last flushed ranking position (1-based)
+    vector<int> solve_times;
+    int ranking=0;
+    int frozen_count=0;
 };
 
 struct RankKey {
@@ -218,9 +218,9 @@ int main(){
                     if (!pr.solved){
                         // first submission on a not yet frozen problem during freeze makes it frozen
                         pr.was_frozen=true;
-                        pr.frozen_wrong = pr.wrong_pre_freeze; // number before freeze
-                        // count this submission into after
+                        pr.frozen_wrong = pr.wrong_pre_freeze;
                         pr.frozen_after++;
+                        teams[ti].frozen_count++;
                         if (status==0){
                             pr.solved=true; pr.solve_time=time;
                         }
@@ -254,13 +254,14 @@ int main(){
                     int chosen = -1, chosen_pid = -1;
                     for (int k=(int)teams.size()-1;k>=0;k--){
                         int ti = *rankTree.find_by_order(k);
+                        if (teams[ti].frozen_count==0) continue;
                         for (int p=0;p<m;p++) if (teams[ti].probs[p].was_frozen) { chosen=ti; chosen_pid=p; break; }
                         if (chosen!=-1) break;
                     }
                     if (chosen==-1) break;
                     int pos_before = current_rank_index(chosen);
                     auto &pr = teams[chosen].probs[chosen_pid];
-                    pr.was_frozen=false; pr.frozen_after=0;
+                    pr.was_frozen=false; pr.frozen_after=0; teams[chosen].frozen_count--;
                     if (pr.solved){
                         teams[chosen].solved++;
                         teams[chosen].penalty += 20*pr.wrong_total + pr.solve_time;
