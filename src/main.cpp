@@ -1,7 +1,7 @@
 #include <bits/stdc++.h>
 using namespace std;
 
-struct Submission {int time; int pid; int status;};
+struct Submission {int time; int pid; int status; long long seq;};
 
 struct Team {
     string name;
@@ -144,6 +144,7 @@ int main(){
         }
     };
 
+    long long seq_counter=0;
     string cmd;
     while (cin >> cmd){
         if (cmd == "ADDTEAM"){
@@ -186,7 +187,7 @@ int main(){
             else if (status_str=="Time_Limit_Exceed") status=3;
 
             auto &pr = teams[ti].probs[pid];
-            pr.history.push_back({time,pid,status});
+            pr.history.push_back({time,pid,status,seq_counter++});
             if (!frozen){
                 if (!pr.solved){
                     if (status==0){
@@ -315,12 +316,12 @@ int main(){
                     else if (status_q=="Time_Limit_Exceed") status_filter=3;
                 }
                 // traverse history to find last matching
-                Submission ans{-1,-1,-1};
+                Submission ans{-1,-1,-1,-1};
                 for (int p=0;p<m;p++){
                     auto &pr = teams[ti].probs[p];
                     for (auto &s: pr.history){
                         if ((pid_filter==-1 || s.pid==pid_filter) && (status_filter==-1 || s.status==status_filter)){
-                            if (s.time >= ans.time){ ans = s; }
+                            if (s.time > ans.time || (s.time==ans.time && s.seq > ans.seq)){ ans = s; }
                         }
                     }
                 }
