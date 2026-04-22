@@ -1,5 +1,8 @@
 #include <bits/stdc++.h>
+#include <ext/pb_ds/assoc_container.hpp>
+#include <ext/pb_ds/tree_policy.hpp>
 using namespace std;
+using namespace __gnu_pbds;
 
 struct Submission {int time; int pid; int status; long long seq;};
 
@@ -36,7 +39,6 @@ struct RankCmp {
     bool operator()(const RankKey &a, const RankKey &b) const {
         if (a.solved != b.solved) return a.solved > b.solved;
         if (a.penalty != b.penalty) return a.penalty < b.penalty;
-        // compare maximum solve time smaller wins; our times ascending: compare from back
         int i = (int)a.times.size()-1, j = (int)b.times.size()-1;
         while (i>=0 || j>=0) {
             int ta = (i>=0? a.times[i]: INT_MIN);
@@ -47,6 +49,28 @@ struct RankCmp {
         return a.name < b.name;
     }
 };
+
+static vector<Team>* gTeamsPtr;
+struct RankCmpIdx {
+    bool operator()(int a, int b) const {
+        const Team &ta = (*gTeamsPtr)[a];
+        const Team &tb = (*gTeamsPtr)[b];
+        if (ta.solved != tb.solved) return ta.solved > tb.solved;
+        if (ta.penalty != tb.penalty) return ta.penalty < tb.penalty;
+        const auto &xa = ta.solve_times;
+        const auto &xb = tb.solve_times;
+        int i = (int)xa.size()-1, j = (int)xb.size()-1;
+        while (i>=0 || j>=0) {
+            int taT = (i>=0? xa[i]: INT_MIN);
+            int tbT = (j>=0? xb[j]: INT_MIN);
+            if (taT != tbT) return taT < tbT;
+            --i; --j;
+        }
+        return ta.name < tb.name;
+    }
+};
+
+typedef tree<int, null_type, RankCmpIdx, rb_tree_tag, tree_order_statistics_node_update> RankTree;
 
 int main(){
     ios::sync_with_stdio(false);
@@ -61,47 +85,39 @@ int main(){
 
     auto pid_of = [&](char c){return c-'A';};
 
+    gTeamsPtr = &teams;
+    RankTree rankTree;
+    auto rebuild_rank = [&](){
+        rankTree.clear();
+        for (int i=0;i<(int)teams.size();i++) rankTree.insert(i);
+    };
     auto flush_board = [&](){
-        // recompute ranking metrics excluding frozen problems
         for (auto &t: teams){
             t.solved = 0; t.penalty = 0; t.solve_times.clear();
             for (int p=0;p<m;p++){
                 auto &pr = t.probs[p];
-                if (pr.solved){
-                    // include if not frozen; spec: factors do not include frozen problems
-                    if (!pr.was_frozen){
-                        t.solved++;
-                        int wrong = pr.wrong_total; // wrong before first accept overall
-                        int T = pr.solve_time;
-                        t.penalty += 20*wrong + T;
-                        t.solve_times.push_back(T);
-                    }
+                if (pr.solved && !pr.was_frozen){
+                    t.solved++;
+                    int wrong = pr.wrong_total;
+                    int T = pr.solve_time;
+                    t.penalty += 20*wrong + T;
+                    t.solve_times.push_back(T);
                 }
             }
             sort(t.solve_times.begin(), t.solve_times.end());
         }
-        // compute rankings according to comparator
-        vector<RankKey> keys; keys.reserve(teams.size());
-        for (auto &t: teams){
-            keys.push_back({t.solved, t.penalty, t.solve_times, t.name});
+        rebuild_rank();
+        for (int r=0;r<(int)teams.size();r++){
+            int ti = *rankTree.find_by_order(r);
+            teams[ti].ranking = r+1;
         }
-        vector<int> idx(teams.size()); iota(idx.begin(), idx.end(), 0);
-        stable_sort(idx.begin(), idx.end(), [&](int a, int b){
-            RankKey ka{teams[a].solved, teams[a].penalty, teams[a].solve_times, teams[a].name};
-            RankKey kb{teams[b].solved, teams[b].penalty, teams[b].solve_times, teams[b].name};
-            RankCmp cmp; return cmp(ka,kb);
-        });
-        // assign rankings
-        for (int r=0;r<(int)idx.size();r++) teams[idx[r]].ranking = r+1;
     };
 
     auto print_board = [&](){
-        // order by ranking (last flushed order)
-        vector<int> order(teams.size()); iota(order.begin(), order.end(), 0);
-        stable_sort(order.begin(), order.end(), [&](int a,int b){return teams[a].ranking < teams[b].ranking;});
-        for (int ti: order){
+        for (int r=0;r<(int)teams.size();r++){
+            int ti = *rankTree.find_by_order(r);
             auto &t = teams[ti];
-            cout << t.name << ' ' << t.ranking << ' ' << t.solved << ' ' << t.penalty;
+            cout << t.name << ' ' << (r+1) << ' ' << t.solved << ' ' << t.penalty;
             for (int p=0;p<m;p++){
                 auto &pr = t.probs[p];
                 if (pr.was_frozen){
@@ -123,23 +139,12 @@ int main(){
         }
     };
 
-    auto compute_current_order = [&](){
-        // order considering current non-frozen solved; same as flush_board comparator
-        vector<int> idx(teams.size()); iota(idx.begin(), idx.end(), 0);
-        stable_sort(idx.begin(), idx.end(), [&](int a,int b){
-            RankKey ka{teams[a].solved, teams[a].penalty, teams[a].solve_times, teams[a].name};
-            RankKey kb{teams[b].solved, teams[b].penalty, teams[b].solve_times, teams[b].name};
-            RankCmp cmp; return cmp(ka,kb);
-        });
-        return idx;
-    };
+    auto current_rank_index = [&](int ti){ return (int)rankTree.order_of_key(ti); };
 
     auto bump_after_unfreeze_output = [&](int improved_team){
-        // After unfreeze changed rankings, output line: t1 t2 solved penalty of improved team
-        auto order = compute_current_order();
-        int pos = find(order.begin(), order.end(), improved_team) - order.begin();
+        int pos = current_rank_index(improved_team);
         if (pos>0){
-            int replaced = order[pos-1];
+            int replaced = *rankTree.find_by_order(pos-1);
             cout << teams[improved_team].name << ' ' << teams[replaced].name << ' ' << teams[improved_team].solved << ' ' << teams[improved_team].penalty << '\n';
         }
     };
@@ -244,45 +249,28 @@ int main(){
                 // Before scrolling: first flush, then output that board
                 flush_board();
                 print_board();
-                // iteratively unfreeze: repeatedly pick lowest-ranked team with frozen problems, unfreeze smallest pid among their frozen problems
+                // iteratively unfreeze using rank tree
                 while (true){
-                    // find current order (after last unfreeze effects)
-                    auto order = compute_current_order();
-                    // find lowest-ranked team with frozen problems
-                    int chosen = -1; int chosen_pid = -1;
-                    for (int k=(int)order.size()-1;k>=0;k--){
-                        int ti = order[k];
-                        // any frozen problems?
-                        int spid=-1;
-                        for (int p=0;p<m;p++) if (teams[ti].probs[p].was_frozen) { spid=p; break; }
-                        if (spid!=-1){ chosen=ti; chosen_pid=spid; break; }
+                    int chosen = -1, chosen_pid = -1;
+                    for (int k=(int)teams.size()-1;k>=0;k--){
+                        int ti = *rankTree.find_by_order(k);
+                        for (int p=0;p<m;p++) if (teams[ti].probs[p].was_frozen) { chosen=ti; chosen_pid=p; break; }
+                        if (chosen!=-1) break;
                     }
-                    if (chosen==-1) break; // done
-                    // Unfreeze chosen problem with smallest pid
-                    // We need to update ranking metrics to include solved status for this problem if solved during freeze
+                    if (chosen==-1) break;
+                    int pos_before = current_rank_index(chosen);
                     auto &pr = teams[chosen].probs[chosen_pid];
-                    // Before unfreeze, this problem contributes as frozen display; after unfreeze, it becomes normal solved/unsolved
-                    bool preSolvedIncluded = false; // was counted before? If solved before freeze, was_frozen false so not here.
-                    // On unfreeze, clear frozen flags
-                    pr.was_frozen=false; pr.frozen_after=0; // display changes
-                    // If solved, then include into ranking metrics
-                    int before_solved = teams[chosen].solved;
-                    int before_penalty = teams[chosen].penalty;
-                    vector<int> before_times = teams[chosen].solve_times;
+                    pr.was_frozen=false; pr.frozen_after=0;
                     if (pr.solved){
                         teams[chosen].solved++;
                         teams[chosen].penalty += 20*pr.wrong_total + pr.solve_time;
                         teams[chosen].solve_times.push_back(pr.solve_time);
                         sort(teams[chosen].solve_times.begin(), teams[chosen].solve_times.end());
                     }
-                    // After unfreeze, check if ranking changed (team moved up)
-                    auto order2 = compute_current_order();
-                    int pos1 = find(order.begin(), order.end(), chosen) - order.begin();
-                    int pos2 = find(order2.begin(), order2.end(), chosen) - order2.begin();
-                    if (pos2 < pos1){
-                        // ranking improved; output change line
-                        bump_after_unfreeze_output(chosen);
-                    }
+                    rankTree.erase(chosen);
+                    rankTree.insert(chosen);
+                    int pos_after = current_rank_index(chosen);
+                    if (pos_after < pos_before){ bump_after_unfreeze_output(chosen); }
                 }
                 // end of scrolling, frozen lifted
                 frozen=false;
